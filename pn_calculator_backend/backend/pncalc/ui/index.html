@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PN API — тестовый фронтэнд</title>
+  <link rel="stylesheet" href="/ui/style.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="title">
+      <div class="h1">PN API — тестовый фронтэнд</div>
+      <div class="sub">Минимальная веб‑панель для ручного тестирования эндпойнтов от лица разных ролей.</div>
+    </div>
+    <div class="links">
+      <a href="/docs" target="_blank">Swagger</a>
+      <a href="/openapi.json" target="_blank">OpenAPI JSON</a>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Подключение</h2>
+      <label class="row">
+        <span>Base URL</span>
+        <input id="baseUrl" placeholder="по умолчанию текущий хост" />
+      </label>
+      <div class="hint">Если пусто — запросы идут на текущий домен (рекомендуется: UI открыт с API, CORS не нужен).</div>
+
+      <h3>JWT токен</h3>
+      <textarea id="token" rows="3" placeholder="Authorization: Bearer ... (вставь только сам токен)"></textarea>
+
+      <div class="row2">
+        <button id="btnSaveToken" class="btn">Сохранить</button>
+        <button id="btnClearToken" class="btn btn-ghost">Очистить</button>
+      </div>
+
+      <h3>Dev-режим (опционально)</h3>
+      <label class="row">
+        <span>X-User-Id</span>
+        <input id="xUserId" placeholder="например 1" />
+      </label>
+      <div class="hint">Если включён <code>ALLOW_DEV_HEADER_AUTH=1</code>, можно тестировать без JWT.</div>
+
+      <h3>Telegram Bot Secret (для bot-эндпойнтов)</h3>
+      <label class="row">
+        <span>X-Bot-Secret</span>
+        <input id="botSecret" placeholder="например dev-bot-secret" />
+      </label>
+      <div class="hint">Нужно для вызова <code>/telegram/*</code>. Значение должно совпадать с <code>TELEGRAM_BOT_SECRET</code>.</div>
+
+      <hr />
+
+      <h2>Авторизация</h2>
+
+      <div class="section">
+        <div class="mini-title">Bootstrap admin (первый запуск)</div>
+        <div class="cols">
+          <input id="bootName" placeholder="full_name" value="Admin" />
+          <input id="bootEmail" placeholder="email" value="admin@example.com" />
+          <input id="bootPass" placeholder="password" value="admin123" />
+        </div>
+        <button id="btnBootstrap" class="btn">Создать первого admin</button>
+      </div>
+
+      <div class="section">
+        <div class="mini-title">Login</div>
+        <div class="cols">
+          <input id="loginEmail" placeholder="email" value="admin@example.com" />
+          <input id="loginPass" placeholder="password" value="admin123" />
+        </div>
+        <button id="btnLogin" class="btn">Войти и получить JWT</button>
+        <div id="loginInfo" class="hint"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>API Console</h2>
+
+      <div class="row">
+        <span>Эндпойнт</span>
+        <select id="endpointSelect"></select>
+      </div>
+
+      <div class="row">
+        <span>Метод</span>
+        <input id="method" disabled />
+      </div>
+
+      <div class="row">
+        <span>Путь</span>
+        <input id="path" disabled />
+      </div>
+
+      <div id="pathParams" class="path-params"></div>
+
+      <div class="row">
+        <span>Query</span>
+        <input id="query" placeholder="например: patient_id=1&day=2026-01-13" />
+      </div>
+
+      <div class="row">
+        <span>JSON body</span>
+      </div>
+      <textarea id="body" rows="14" spellcheck="false" placeholder="{}"></textarea>
+
+      <div class="row2">
+        <button id="btnSend" class="btn btn-primary">Отправить</button>
+        <button id="btnFillExample" class="btn">Подставить пример</button>
+        <button id="btnCopyCurl" class="btn btn-ghost">Скопировать curl</button>
+      </div>
+
+      <hr />
+
+      <h2>Ответ</h2>
+      <div class="resp-meta">
+        <div><span class="muted">Статус:</span> <span id="respStatus">—</span></div>
+        <div><span class="muted">Время:</span> <span id="respTime">—</span></div>
+      </div>
+      <pre id="resp" class="resp"></pre>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>Совет: для проверки ролей — создай пользователей через <b>admin</b>, затем логинься под каждым и тестируй.</div>
+  </footer>
+
+  <script src="/ui/app.js"></script>
+</body>
+</html>

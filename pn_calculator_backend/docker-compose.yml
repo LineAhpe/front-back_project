@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pncalc}
+      POSTGRES_USER: ${POSTGRES_USER:-pncalc}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pncalc}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-pncalc}:${POSTGRES_PASSWORD:-pncalc}@db:5432/${POSTGRES_DB:-pncalc}
+      FLASK_ENV: development
+      SECRET_KEY: ${SECRET_KEY:-dev-secret}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-secret}
+      TELEGRAM_BOT_SECRET: ${TELEGRAM_BOT_SECRET:-dev-bot-secret}
+      TELEGRAM_BOT_NAME: ${TELEGRAM_BOT_NAME:-}
+      ALLOW_DEV_HEADER_AUTH: ${ALLOW_DEV_HEADER_AUTH:-1}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+
+volumes:
+  pgdata:

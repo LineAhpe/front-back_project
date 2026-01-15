@@ -1,0 +1,2944 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "API калькулятора калорийности парентерального питания",
+    "version": "1.0.0",
+    "description": "Backend для темы 11: калькулятор калорийности парентерального питания (ПП). Поддерживает роли: администратор, врач, медсестра, пациент. Сценарий: врач создаёт суточное назначение ПП (план), медсестра отмечает факт введения, система показывает сравнение план vs факт и итоговую калорийность."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Сервис",
+      "description": "Проверка доступности сервиса и документация."
+    },
+    {
+      "name": "Авторизация",
+      "description": "Логин и первичная инициализация администратора."
+    },
+    {
+      "name": "Пользователи",
+      "description": "Управление пользователями (только админ)."
+    },
+    {
+      "name": "Пациенты",
+      "description": "Создание пациентов и управление доступом к ним."
+    },
+    {
+      "name": "ПП",
+      "description": "Парентеральное питание: назначения (план), факты введения, сводка."
+    },
+    {
+      "name": "Аудит",
+      "description": "Журнал действий (только админ)."
+    },
+    {
+      "name": "Telegram",
+      "description": "Эндпойнты для интеграции Telegram-бота (требуют заголовок X-Bot-Secret)."
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "description": "Стандартный формат ошибки."
+      },
+      "UserCreate": {
+        "type": "object",
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "doctor",
+              "nurse",
+              "patient",
+              "admin"
+            ]
+          },
+          "telegram_chat_id": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "full_name",
+          "email",
+          "password",
+          "role"
+        ],
+        "description": "Данные для создания пользователя (только admin)."
+      },
+      "User": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string"
+          },
+          "telegram_chat_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "full_name",
+          "email",
+          "role",
+          "is_active"
+        ],
+        "description": "Пользователь системы."
+      },
+      "UserUpdate": {
+        "type": "object",
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "doctor",
+              "nurse",
+              "patient",
+              "admin"
+            ]
+          },
+          "telegram_chat_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        },
+        "description": "Данные для частичного обновления пользователя (только admin)."
+      },
+      "BootstrapAdmin": {
+        "type": "object",
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "email",
+          "password"
+        ],
+        "description": "Данные для одноразового создания первого администратора."
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "description": "Запрос на вход (email + пароль)."
+      },
+      "LoginResponse": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/User"
+          }
+        },
+        "required": [
+          "access_token",
+          "user"
+        ],
+        "description": "Ответ входа: JWT токен и профиль пользователя."
+      },
+      "PatientCreate": {
+        "type": "object",
+        "properties": {
+          "full_name": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        },
+        "required": [
+          "full_name"
+        ],
+        "description": "Данные для создания пациента."
+      },
+      "Patient": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "dob": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "full_name"
+        ],
+        "description": "Пациент."
+      },
+      "PatientLinkCreate": {
+        "type": "object",
+        "properties": {
+          "user_id": {
+            "type": "integer"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "doctor",
+              "nurse",
+              "patient"
+            ]
+          }
+        },
+        "required": [
+          "user_id",
+          "relation"
+        ],
+        "description": "Привязка пользователя к пациенту (для доступа и роли в команде пациента)."
+      },
+      "PatientLink": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "patient_id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "relation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "patient_id",
+          "user_id",
+          "relation"
+        ],
+        "description": "Связь пользователь↔пациент (доступ)."
+      },
+      "LipidEmulsionCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kcal_per_ml": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "kcal_per_ml"
+        ],
+        "description": "Создание липидной эмульсии (справочник) с коэффициентом K (ккал/мл)."
+      },
+      "LipidEmulsion": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kcal_per_ml": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kcal_per_ml"
+        ],
+        "description": "Липидная эмульсия и коэффициент K (ккал/мл)."
+      },
+      "PNComponentInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "dextrose",
+              "amino_acids",
+              "lipids"
+            ],
+            "description": "Тип компонента: dextrose/ amino_acids/ lipids."
+          },
+          "grams": {
+            "type": "number",
+            "nullable": true,
+            "description": "Граммы вещества (обязательно для dextrose и amino_acids)."
+          },
+          "ml": {
+            "type": "number",
+            "nullable": true,
+            "description": "Объём в мл (обязательно для lipids)."
+          },
+          "lipid_emulsion_id": {
+            "type": "integer",
+            "nullable": true,
+            "description": "ID липидной эмульсии из справочника (для lipids)."
+          },
+          "kcal_per_ml": {
+            "type": "number",
+            "nullable": true,
+            "description": "Переопределение коэффициента K (ккал/мл) для lipids, если не используем справочник."
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "description": "Компонент ПП в плане/назначении."
+      },
+      "PNOrderCreate": {
+        "type": "object",
+        "properties": {
+          "patient_id": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PNComponentInput"
+            }
+          }
+        },
+        "required": [
+          "patient_id",
+          "day",
+          "components"
+        ],
+        "description": "Создание суточного назначения ПП (плана) на дату."
+      },
+      "PNOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "patient_id": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordered_by_user_id": {
+            "type": "integer"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PNComponentInput"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "patient_id",
+          "day",
+          "status",
+          "ordered_by_user_id"
+        ],
+        "description": "Суточное назначение ПП (план)."
+      },
+      "PNAdministrationInput": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "dextrose",
+              "amino_acids",
+              "lipids"
+            ]
+          },
+          "grams": {
+            "type": "number",
+            "nullable": true
+          },
+          "ml": {
+            "type": "number",
+            "nullable": true
+          },
+          "lipid_emulsion_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "kcal_per_ml": {
+            "type": "number",
+            "nullable": true
+          },
+          "rate_ml_per_h": {
+            "type": "number",
+            "nullable": true,
+            "description": "Скорость введения (мл/ч), опционально."
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "description": "Комментарий/отклонение, опционально."
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "description": "Факт введения компонента ПП (ввод медсестры)."
+      },
+      "PNAdministration": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_by_user_id": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "grams": {
+            "type": "number",
+            "nullable": true
+          },
+          "ml": {
+            "type": "number",
+            "nullable": true
+          },
+          "lipid_emulsion_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "kcal_per_ml_override": {
+            "type": "number",
+            "nullable": true
+          },
+          "rate_ml_per_h": {
+            "type": "number",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "recorded_at",
+          "recorded_by_user_id",
+          "type"
+        ],
+        "description": "Запись факта введения (administration)."
+      },
+      "KcalBreakdown": {
+        "type": "object",
+        "properties": {
+          "dextrose": {
+            "type": "number"
+          },
+          "amino_acids": {
+            "type": "number"
+          },
+          "lipids": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "dextrose",
+          "amino_acids",
+          "lipids",
+          "total"
+        ],
+        "description": "Разбивка калорийности по компонентам и итог."
+      },
+      "PNSummary": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "patient_id": {
+                "type": "integer"
+              },
+              "day": {
+                "type": "string",
+                "format": "date"
+              },
+              "status": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "patient_id",
+              "day",
+              "status"
+            ]
+          },
+          "plan_kcal": {
+            "$ref": "#/components/schemas/KcalBreakdown"
+          },
+          "fact_kcal": {
+            "$ref": "#/components/schemas/KcalBreakdown"
+          },
+          "diff_plan_minus_fact_kcal": {
+            "$ref": "#/components/schemas/KcalBreakdown"
+          },
+          "counts": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "order",
+          "plan_kcal",
+          "fact_kcal",
+          "diff_plan_minus_fact_kcal",
+          "counts"
+        ],
+        "description": "Сводка калорийности: план, факт, разница (план − факт)."
+      },
+      "PatientView": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "type": "object"
+          },
+          "plan_kcal_total": {
+            "type": "number"
+          },
+          "fact_kcal_total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "order",
+          "plan_kcal_total",
+          "fact_kcal_total"
+        ],
+        "description": "Минимальный просмотр назначения (для пациента/бота): статус и итоги."
+      },
+      "AuditLog": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_user_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "action": {
+            "type": "string"
+          },
+          "entity_type": {
+            "type": "string"
+          },
+          "entity_id": {
+            "type": "integer",
+            "nullable": true
+          },
+          "payload_json": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "action",
+          "entity_type"
+        ],
+        "description": "Запись аудита действий."
+      },
+      "BindTelegramRequest": {
+        "type": "object",
+        "description": "Запрос привязки Telegram к пациенту. Если patient-user не найден, будет создан автоматически.",
+        "properties": {
+          "telegram_chat_id": {
+            "type": "string",
+            "description": "Telegram chat_id пользователя (как строка)."
+          },
+          "full_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Опционально: имя для создаваемого patient-user (по умолчанию берётся из карточки пациента)."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true,
+            "description": "Опционально: email для создаваемого patient-user. Если занят — будет сгенерирован другой."
+          }
+        },
+        "required": [
+          "telegram_chat_id"
+        ]
+      },
+      "BindTelegramResponse": {
+        "type": "object",
+        "description": "Результат привязки Telegram к пациенту: user (пациент-аккаунт) и link.",
+        "properties": {
+          "patient_id": {
+            "type": "integer"
+          },
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              },
+              "full_name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "telegram_chat_id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "full_name",
+              "email",
+              "role",
+              "telegram_chat_id"
+            ]
+          },
+          "link": {
+            "$ref": "#/components/schemas/PatientLink"
+          }
+        },
+        "required": [
+          "patient_id",
+          "user",
+          "link"
+        ]
+      },
+      "TelegramInviteRequest": {
+        "type": "object",
+        "description": "Параметры генерации приглашения в Telegram (одноразовый token).",
+        "properties": {
+          "ttl_minutes": {
+            "type": "integer",
+            "description": "Время жизни token в минутах (по умолчанию 1440 = 24 часа)."
+          }
+        }
+      },
+      "TelegramInviteResponse": {
+        "type": "object",
+        "description": "Ответ генерации приглашения: token + срок действия.",
+        "properties": {
+          "patient_id": {
+            "type": "integer"
+          },
+          "token": {
+            "type": "string",
+            "description": "Одноразовый token. Пациент передаёт его боту (обычно /start <token>)."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "how_to_use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "patient_id",
+          "token",
+          "expires_at"
+        ]
+      },
+      "TelegramBotBindRequest": {
+        "type": "object",
+        "description": "Запрос от Telegram-бота для привязки chat_id к пациенту по приглашению.",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "telegram_chat_id": {
+            "type": "string"
+          },
+          "telegram_user_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "username": {
+            "type": "string",
+            "nullable": true
+          },
+          "full_name": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "token",
+          "telegram_chat_id"
+        ]
+      },
+      "TelegramBotBindResponse": {
+        "type": "object",
+        "description": "Результат привязки Telegram.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "patient_id": {
+            "type": "integer"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "created_user": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "patient_id",
+          "user_id",
+          "created_user",
+          "message"
+        ]
+      },
+      "TelegramMeResponse": {
+        "type": "object",
+        "description": "Информация по telegram_chat_id: привязанные пациенты и минимальные данные по назначениям.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "patients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "patient_id": {
+                  "type": "integer"
+                },
+                "patient_full_name": {
+                  "type": "string"
+                },
+                "today_order": {
+                  "type": "object",
+                  "nullable": true
+                },
+                "latest_order": {
+                  "type": "object",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "patient_id",
+                "patient_full_name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "user_id",
+          "patients"
+        ]
+      },
+      "TelegramStatusPatient": {
+        "type": "object",
+        "description": "Строка статуса для пациента (для Telegram): назначение на выбранный день и калорийность (план/факт).",
+        "properties": {
+          "patient_id": {
+            "type": "integer"
+          },
+          "patient_full_name": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "order": {
+            "type": "object",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "description": "Статус назначения или 'no_order' если на день нет назначения."
+          },
+          "plan_kcal": {
+            "$ref": "#/components/schemas/KcalBreakdown"
+          },
+          "fact_kcal": {
+            "$ref": "#/components/schemas/KcalBreakdown"
+          },
+          "diff_plan_minus_fact_kcal": {
+            "type": "object",
+            "description": "Разница план-факт по ккал.",
+            "properties": {
+              "dextrose": {
+                "type": "number"
+              },
+              "amino_acids": {
+                "type": "number"
+              },
+              "lipids": {
+                "type": "number"
+              },
+              "total": {
+                "type": "number"
+              }
+            }
+          },
+          "completion_percent": {
+            "type": "number",
+            "nullable": true,
+            "description": "Процент выполнения: факт/план*100. null если план=0."
+          }
+        },
+        "required": [
+          "patient_id",
+          "patient_full_name",
+          "day",
+          "order",
+          "status"
+        ]
+      },
+      "TelegramStatusResponse": {
+        "type": "object",
+        "description": "Ответ Telegram-боту: список пациентов, привязанных к telegram_chat_id, и их статус/калорийность на выбранный день.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "patients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TelegramStatusPatient"
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "user_id",
+          "day",
+          "patients"
+        ]
+      },
+      "PNOrderMini": {
+        "type": "object",
+        "description": "Короткое представление назначения ПП (для списка/удобных эндпойнтов).",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "patient_id": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "patient_id",
+          "day",
+          "status"
+        ]
+      },
+      "PNTodayOrderResponse": {
+        "type": "object",
+        "description": "Ответ удобного эндпойнта для получения назначения по пациенту и дню (по умолчанию сегодня).",
+        "properties": {
+          "patient_id": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PNOrderMini"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "patient_id",
+          "day",
+          "order"
+        ]
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Сервис"
+        ],
+        "summary": "Проверка здоровья сервиса (health check)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает простой ответ `{ok: true}` если сервис запущен."
+      }
+    },
+    "/auth/bootstrap-admin": {
+      "post": {
+        "tags": [
+          "Авторизация"
+        ],
+        "summary": "Создать первого администратора (одноразово)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BootstrapAdmin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Admin exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Создаёт первого пользователя с ролью `admin`, только если в базе ещё нет администраторов."
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Авторизация"
+        ],
+        "summary": "Вход (логин) и получение JWT токена",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "При успешном входе возвращает `access_token` (JWT), который нужно передавать в `Authorization: Bearer <token>`."
+      }
+    },
+    "/users": {
+      "post": {
+        "tags": [
+          "Пользователи"
+        ],
+        "summary": "Создать пользователя (только admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Создаёт пользователя (doctor/nurse/patient/admin). Пароль сохраняется в виде хэша."
+      },
+      "get": {
+        "tags": [
+          "Пользователи"
+        ],
+        "summary": "Список пользователей (только admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Фильтр по роли пользователя."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/User"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает список пользователей. Можно фильтровать по роли через `?role=`."
+      }
+    },
+    "/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "Пользователи"
+        ],
+        "summary": "Обновить пользователя (только admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Позволяет менять имя, роль, пароль, активность, telegram_chat_id."
+      }
+    },
+    "/patients": {
+      "post": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Создать пациента (doctor/admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Patient"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Создаёт пациента. Если создаёт врач — он автоматически привязывается к пациенту как `relation=doctor`."
+      },
+      "get": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Список доступных пациентов",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Patient"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Админ видит всех, остальные — только пациентов, к которым есть доступ через привязки."
+      }
+    },
+    "/patients/{patient_id}": {
+      "get": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Карточка пациента",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает данные пациента. Требуется доступ к пациенту."
+      }
+    },
+    "/patients/{patient_id}/links": {
+      "post": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Привязать пользователя к пациенту (doctor/admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientLinkCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLink"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientLink"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Добавляет доступ пользователя к пациенту (relation: doctor/nurse/patient)."
+      }
+    },
+    "/patients/{patient_id}/links/{link_id}": {
+      "delete": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Удалить привязку к пациенту (doctor/admin)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          },
+          {
+            "name": "link_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Удаляет связь (доступ) пользователя к пациенту."
+      }
+    },
+    "/pn/lipid-emulsions": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Добавить липидную эмульсию (справочник)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LipidEmulsionCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LipidEmulsion"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Добавляет запись эмульсии липидов с коэффициентом `K` (ккал/мл)."
+      },
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Список липидных эмульсий",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LipidEmulsion"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает справочник липидных эмульсий (для выбора на фронте/мобилке)."
+      }
+    },
+    "/pn/orders": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Создать суточное назначение ПП (план)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PNOrderCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict (already exists)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Создаёт назначение ПП на конкретную дату для пациента. На пациента в сутки допускается одно назначение."
+      },
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Список назначений ПП",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Дата назначения в формате YYYY-MM-DD."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "description": "Список назначений. Можно фильтровать по `patient_id` и `day`."
+      }
+    },
+    "/pn/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Получить назначение ПП",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает назначение (план) и его компоненты."
+      },
+      "put": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Редактировать назначение ПП (только draft)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "notes": {
+                    "type": "string"
+                  },
+                  "components": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PNComponentInput"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Редактировать можно только назначение в статусе `draft`. Компоненты заменяются целиком."
+      }
+    },
+    "/pn/orders/{order_id}/patient-view": {
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Короткий просмотр для пациента",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Минимальная информация: статус назначения и итоги калорийности план/факт."
+      }
+    },
+    "/pn/orders/{order_id}/approve": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Утвердить назначение ПП",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Переводит статус `draft` → `approved` и фиксирует время утверждения."
+      }
+    },
+    "/pn/orders/{order_id}/cancel": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Отменить назначение ПП",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Переводит назначение в `cancelled`."
+      }
+    },
+    "/pn/orders/{order_id}/complete": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Закрыть сутки (завершить назначение)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Переводит статус `approved` → `completed` и фиксирует время завершения."
+      }
+    },
+    "/pn/orders/{order_id}/administrations": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Добавить факт введения (medсестра)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PNAdministrationInput"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PNAdministrationInput"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Создаёт записи факта введения компонентов ПП. Можно отправлять одним объектом или массивом."
+      },
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Список фактов введения",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PNAdministration"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает все отметки введения (fact) по назначению."
+      }
+    },
+    "/pn/orders/{order_id}/summary": {
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Сводка план vs факт",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID назначения ПП (суточного плана)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PNSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "description": "Считает калории по компонентам и всего для плана и факта, возвращает разницу (план − факт)."
+      }
+    },
+    "/audit": {
+      "get": {
+        "tags": [
+          "Аудит"
+        ],
+        "summary": "Журнал аудита",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 200,
+              "minimum": 1,
+              "maximum": 500
+            },
+            "description": "Сколько записей вернуть (1..500)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AuditLog"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Возвращает последние записи аудита (кто/что/когда)."
+      }
+    },
+    "/patients/{patient_id}/bind-telegram": {
+      "post": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Привязать Telegram chat_id к пациенту (без автосоздания user)",
+        "description": "Безопасная привязка: ищет существующего пользователя `user(role=patient)` по `telegram_chat_id` и создаёт связь `patient_user_links(relation=patient)`. Пользователей автоматически НЕ создаёт. Для Telegram-first сценария используйте: `/patients/{patient_id}/telegram-invite` + `/telegram/bind`.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BindTelegramRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindTelegramResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/patients/{patient_id}/telegram-invite": {
+      "post": {
+        "tags": [
+          "Пациенты"
+        ],
+        "summary": "Сгенерировать приглашение для привязки Telegram (doctor/admin)",
+        "description": "Создаёт одноразовый token с сроком действия. Пациент использует его в боте (обычно `/start <token>`).",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramInviteResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/telegram/bind": {
+      "post": {
+        "tags": [
+          "Telegram"
+        ],
+        "summary": "Telegram-бот: привязать chat_id к пациенту по token",
+        "description": "Бот вызывает этот эндпойнт, передавая token из приглашения и telegram_chat_id. Требуется заголовок `X-Bot-Secret`.",
+        "parameters": [
+          {
+            "name": "X-Bot-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Секрет для запросов от бота (TELEGRAM_BOT_SECRET)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramBotBindRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK (user уже существовал)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotBindResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created (user создан для Telegram)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramBotBindResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/telegram/me": {
+      "get": {
+        "tags": [
+          "Telegram"
+        ],
+        "summary": "Telegram-бот: получить список привязанных пациентов по chat_id",
+        "description": "По `telegram_chat_id` возвращает привязанных пациентов и минимальные данные по назначениям. Требуется `X-Bot-Secret`.",
+        "parameters": [
+          {
+            "name": "X-Bot-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Секрет для запросов от бота (TELEGRAM_BOT_SECRET)."
+          },
+          {
+            "name": "telegram_chat_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Telegram chat_id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramMeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/telegram/status": {
+      "get": {
+        "tags": [
+          "Telegram"
+        ],
+        "summary": "Telegram-бот: статус и калорийность на день по telegram_chat_id",
+        "description": "По `telegram_chat_id` возвращает привязанных пациентов и patient-safe данные по назначению ПП на выбранный день (по умолчанию сегодня): статус, калорийность (план/факт), разницу и процент выполнения. Требуется `X-Bot-Secret`.",
+        "parameters": [
+          {
+            "name": "X-Bot-Secret",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Секрет для запросов от бота (TELEGRAM_BOT_SECRET)."
+          },
+          {
+            "name": "telegram_chat_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Telegram chat_id."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Дата в формате YYYY-MM-DD. По умолчанию сегодня."
+          },
+          {
+            "name": "patient_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Опционально: вернуть статус только по одному пациенту."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramStatusResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pn/patients/{patient_id}/orders/today": {
+      "get": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Получить назначение ПП на сегодня по пациенту (удобно для медсестры)",
+        "description": "Удобный эндпойнт для клиента медсестры: возвращает назначение ПП по `patient_id` и дате (по умолчанию сегодня), чтобы не искать `order_id` вручную.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "День в формате YYYY-MM-DD. Если не указан — используется сегодня (на стороне сервера)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PNTodayOrderResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pn/patients/{patient_id}/administrations": {
+      "post": {
+        "tags": [
+          "ПП"
+        ],
+        "summary": "Добавить факт введения по пациенту и дню (без order_id)",
+        "description": "Удобный эндпойнт для медсестры: сервер сам находит назначение ПП (`pn_orders`) по `patient_id` и `day` и записывает факт введения. Полезно для мобильного интерфейса.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "patient_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "ID пациента."
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "День в формате YYYY-MM-DD. Если не указан — используется сегодня."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PNAdministrationInput"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PNAdministrationInput"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "created_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
